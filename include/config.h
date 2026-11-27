@@ -17,8 +17,8 @@
 // =============================================================================
 
 // ------------------------------- 1. Wi-Fi -----------------------------------
-#define WIFI_SSID       "CHAPARRO NOSSA"
-#define WIFI_PASSWORD   "Adriana2006"
+#define WIFI_SSID       "a"
+#define WIFI_PASSWORD   "cincocincos"
 
 // ------------------------ 2. Push delivery (ntfy.sh) -------------------------
 // ntfy is a free, open-source push service: no account, no API key and no
@@ -92,3 +92,23 @@
 // The report switches to a "plan irrigation" warning when the field reaches
 // the stress threshold within this many hours.
 #define WARN_WITHIN_HOURS 24.0f
+
+// -------------------------- 4. Sensor emulator ------------------------------
+// Three 10 k potentiometers stand in for the real sensors (see README §7):
+// outer legs to 3.3 V and GND, wiper (middle leg) to the GPIO below.
+// All three GPIOs are ADC1 pins — Wi-Fi occupies ADC2 on the classic ESP32,
+// so ADC2 pins (0, 2, 4, 12-15, 25-27) CANNOT be used while Wi-Fi is up.
+#define POT_TMIN_PIN     35   // wiper -> daily minimum temperature
+#define POT_TMAX_PIN     32   // wiper -> daily maximum temperature
+#define POT_HUMIDITY_PIN 34   // wiper -> volumetric soil humidity
+
+// What a knob fully turned clockwise means (fully counter-clockwise = 0).
+// tmax is clamped to be >= tmin in software, so the two ranges may overlap.
+#define POT_TMIN_MAX_C  30.0f   // °C
+#define POT_TMAX_MAX_C  50.0f   // °C
+
+// POSIX timezone string used with NTP (the date feeds day-of-year -> Ra).
+// Default: Central European Time with DST (Spain). Examples:
+//   UTC:            "UTC0"
+//   US Eastern:     "EST5EDT,M3.2.0,M11.1.0"
+#define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"

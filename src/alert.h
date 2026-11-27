@@ -9,8 +9,15 @@
 
 #include <Arduino.h>
 
-#include "field_data.h"
+#include "sensors.h"
 #include "soil_water.h"
+
+// The three possible states of the field, in increasing severity. This is
+// the same decision buildAlertMessage() prints — exposed so the caller can
+// detect *changes* (the phone is only buzzed when the verdict flips).
+enum class Verdict { Ok, Warn, Stress };
+
+Verdict verdictOf(const WaterStatus& water);
 
 // Returns the complete multi-line message, e.g.:
 //   Alerta de campo - North paddock

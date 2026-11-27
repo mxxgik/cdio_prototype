@@ -1,9 +1,10 @@
 # CDIO Prototype — Field Alert System for Farmers
 
 An ESP32 firmware proof-of-concept that reads a field's temperature and ground
-humidity **from a file** (no sensors attached), computes how fast the field is
-drying using **FAO Irrigation & Drainage Paper 56**, and sends the farmer a
-push notification (via [ntfy.sh](https://ntfy.sh)) with:
+humidity **from three potentiometers** (emulating sensors — no real sensors
+attached), computes how fast the field is drying using **FAO Irrigation &
+Drainage Paper 56**, and sends the farmer a push notification (via
+[ntfy.sh](https://ntfy.sh)) with:
 
 - temperature measurements (min / mean / max),
 - ground humidity measurements and root-zone depletion,
@@ -21,7 +22,7 @@ push notification (via [ntfy.sh](https://ntfy.sh)) with:
 4. [Why these technical choices?](#4-why-these-technical-choices)
 5. [Build & run it](#5-build--run-it)
 6. [Setting up ntfy on your phone](#6-setting-up-ntfy-on-your-phone)
-7. [Simulating new field data](#7-simulating-new-field-data)
+7. [Wiring the potentiometers](#7-wiring-the-potentiometers)
 8. [Verifying the formulas on your computer](#8-verifying-the-formulas-on-your-computer)
 9. [From prototype to product — adding real sensors](#9-from-prototype-to-product--adding-real-sensors)
 10. [Limitations to be honest about](#10-limitations-to-be-honest-about)
@@ -31,36 +32,28 @@ push notification (via [ntfy.sh](https://ntfy.sh)) with:
 ## 1. How the system works, step by step
 
 ```
- data/field_data.json          include/config.h
- (the "sensor readings")       (your field: soil, grass, size, Wi-Fi, ntfy topic)
+ 3 × 10 k potentiometers        include/config.h
+ (tmin, tmax, soil humidity)    (your field: soil, grass, size, Wi-Fi, ntfy topic)
         │                               │
         └────────────┬──────────────────┘
                      ▼
    ┌─────────────────────────────────────────────────┐
-   │ 1. field_data.cpp   read + validate the JSON    │
-   │ 2. fao_et.cpp       how much water evaporates   │  ETo (FAO eq. 21 + 52)
-   │ 3. soil_water.cpp   how empty is the soil tank  │  TAW/RAW/Dr/Ks (Ch. 8)
-   │ 4. alert.cpp        what does it all mean       │  verdict + wording
-   │ 5. ntfy.cpp         deliver it                  │  ntfy.sh HTTPS POST
+   │ 1. sensors.cpp     read the pots + NTP date     │  every second
+   │ 2. fao_et.cpp      how much water evaporates    │  ETo (FAO eq. 21 + 52)
+   │ 3. soil_water.cpp  how empty is the soil tank   │  TAW/RAW/Dr/Ks (Ch. 8)
+   │ 4. alert.cpp       what does it all mean        │  verdict + wording
+   │ 5. ntfy.cpp        deliver it                   │  ntfy.sh HTTPS POST
    └─────────────────────────────────────────────────┘
                      │
                      ▼
         Serial monitor  +  phone push notification
 ```
 
-The program runs this pipeline once at boot. From then on the serial monitor
-is also the **live input channel**, so no filesystem re-upload is needed during
-a demo:
-
-| You type | Effect |
-|---|---|
-| `Enter` | re-runs the report (and resends the notification) |
-| `h=15` / `tmax=31` / `fecha=2026-11-05` | temporary overrides, applied on top of the file until reboot (`limpiar` clears them) |
-| a full JSON object `{ ... }` | validated first, then **saved into the ESP32 flash** — it becomes the permanent data file |
-| `ayuda` | prints the command list |
-
-Handy for demonstrations: change a value, press Enter, watch the numbers and
-the phone notification change.
+The pots are scanned **once per second**. The serial monitor shows the live
+numbers every scan; the full report — and the phone push notification — is
+only regenerated when the **verdict changes** (`OK` → `plan irrigation` →
+`irrigate now`), so turning a knob never buzzes the farmer's phone
+needlessly.
 
 ---
 
@@ -121,33 +114,24 @@ Units in one sentence: **mm of water = depth**. Saying "apply 28 mm" means
 
 ```
 cdio_prototype/
-├── platformio.ini          Build config: board = esp32dev, libs, LittleFS
-├── data/
-│   └── field_data.json     ← the "sensor readings"; uploaded to ESP32 flash
+├── platformio.ini          Build config: board = esp32dev, framework
 ├── include/
-│   └── config.h            ← THE FILE YOU EDIT: Wi-Fi, ntfy topic, field, soil
+│   └── config.h            ← THE FILE YOU EDIT: Wi-Fi, ntfy topic, field,
+│                             soil, pot pins + ranges, timezone
 ├── src/
 │   ├── main.cpp            Orchestrates the 5-step pipeline (setup/loop)
-│   ├── field_data.h/.cpp   1. read + validate the JSON from flash
+│   ├── sensors.h/.cpp      1. read the 3 potentiometers + NTP date
 │   ├── fao_et.h/.cpp       2. ETo: Ra (eq. 21) + Hargreaves (eq. 52)
 │   ├── soil_water.h/.cpp   3. TAW/RAW/Dr/Ks/irrigation (Chapter 8)
 │   ├── alert.h/.cpp        4. verdict + message wording
-│   ├── ntfy.h/.cpp         5. Wi-Fi + ntfy.sh HTTPS delivery
-│   └── serial_input.h/.cpp live input: Enter / key=value overrides / pasted JSON
+│   └── ntfy.h/.cpp         5. Wi-Fi + ntfy.sh HTTPS delivery
 └── tools/
     └── verify_fao.py       Run the same math on your PC, checked against the
                             FAO worked examples (Examples 8, 15, 36, 37)
 ```
 
-**Where does `data/field_data.json` live?** PlatformIO has two upload targets:
-
-- `pio run -t upload` — flashes the compiled **program** into the app partition
-- `pio run -t uploadfs` — flashes the **`data/` folder** into a filesystem
-  partition (LittleFS) that the program can read at runtime
-
-You need `uploadfs` **once** (to put a data file on a blank board) and
-`upload` whenever the code changes. After that, new readings go in live
-through the serial monitor — paste a JSON (§7) — no more `uploadfs`.
+There is **no filesystem image to upload**: `pio run -t upload` flashes the
+program, and from then on the data comes live from the knobs.
 
 ---
 
@@ -160,12 +144,13 @@ builds identically on any machine — important when handing a prototype to
 someone else. (VS Code users: install the "PlatformIO IDE" extension and the
 GUI buttons do the same thing.)
 
-**LittleFS + a JSON file instead of hardcoded values** — the ESP32 has flash
-memory that can be exposed as a small filesystem. Putting the readings in a
-file means "new day, new data" is just re-uploading `data/`, never touching
-the code. JSON was chosen over CSV because it self-describes each field
-(`"tmax_c": 27.5` can't be confused with humidity) and ArduinoJson validates
-it with precise error messages.
+**Three potentiometers instead of hardcoded values** — a knob gives a
+continuously variable reading you can change *live*, which makes the FAO
+verdict flip in front of an audience. The pots are read on ADC1 pins because
+Wi-Fi occupies ADC2 on the classic ESP32, values are averaged over 16 samples
+per scan to calm ADC noise, and `tmax` is clamped to `≥ tmin` in software so
+FAO eq. 52's `√(tmax − tmin)` can never go NaN. When real sensors arrive,
+`sensors.cpp` is the only file to change.
 
 **Hargreaves instead of Penman-Monteith** — the prototype measures only
 temperature; FAO explicitly designed eq. 52 for that situation. When real
@@ -180,10 +165,11 @@ personal-use hosted service without an SLA — perfect for a proof of concept;
 `ntfy.cpp` is the only file to change if you later self-host ntfy or move to
 another gateway.
 
-**Serial re-trigger instead of a timer loop** — pushing notifications in
-a loop would spam the farmer (and the free gateway). A boot-time report plus
-manual re-trigger keeps demos deterministic. A production version would run
-this from a deep-sleep timer (e.g. every morning at 7:00).
+**Verdict-change push instead of a per-scan push** — the pots are re-read
+every second, but the phone only buzzes when the verdict actually flips
+(OK / plan irrigation / irrigate now). Pushing on every scan would spam the
+farmer (and the free gateway) while a knob is mid-turn. A production version
+would run this from a deep-sleep timer (e.g. every morning at 7:00).
 
 ---
 
@@ -209,30 +195,32 @@ python3 tools/verify_fao.py
 #    include/config.h  -> Wi-Fi, field latitude/area, soil, grass
 #    (phone notifications: see section 6)
 
-# 2) build + upload the program
+# 2) build + upload the program (the ONLY upload — data comes from the pots)
 pio run -t upload
 
-# 3) upload the data file to the ESP32 flash (once — after that, send new
-#    data live from the monitor instead, see section 7)
-pio run -t uploadfs
-
-# 4) watch it run
+# 3) watch it run
 pio device monitor        # 115200 baud
 ```
 
-Expected serial output:
+Expected serial output (values depend on knob positions):
 
 ```
-[data] ok: potrero_norte, doy=306, T=14.2/27.5/20.9 °C, suelo=21.0%
+[wifi] conectando a "..."...
+[wifi] conectado, IP 192.168.1.42
+[sensors] fecha NTP: 2026-11-26 (día del año 330)
 [calc] ETo por Ra=2.42 mm/día | TAW=91 RAW=36 Dr=28 Ks=1.00 ETc=2.30
 ============= informe del campo =============
-Alerta de campo - potrero_norte
+Alerta de campo - Potrero norte
 ...
-========================================
+=========================================
 [ntfy] HTTP 200: {"id":"bXkiqB1x0AbRJpN"}
 [ntfy] mensaje enviado
-Pulsa Enter para repetir el informe; escribe 'ayuda' para ver los comandos.
+[scan] 2026-11-26 | T 14.2/27.5/20.9 °C | suelo 21.0% | Dr 28 mm | OK
+[scan] 2026-11-26 | T 14.3/27.5/20.9 °C | suelo 21.1% | Dr 27 mm | OK
 ```
+
+The `[scan]` line repeats every second while the verdict stays the same.
+Turn a knob until the verdict flips and the full report + push come back.
 
 > **First test without Wi-Fi/ntfy topic?** Set `ENABLE_NTFY 0` in
 > `include/config.h` — the report still prints on the serial monitor.
@@ -277,61 +265,54 @@ Your phone buzzes within a second. Now flash the ESP32 and the same topic
 carries the field reports.
 
 **Demo tip:** keep the ntfy app open (or the browser tab visible) while you
-re-trigger reports from the serial monitor, so the audience sees the push
-notification arrive the moment the ESP32 computes it.
+turn the humidity knob across the stress threshold, so the audience sees the
+push notification arrive the moment the verdict flips.
 
 ---
 
-## 7. Simulating new field data
+## 7. Wiring the potentiometers
 
-### Way 1 — quick overrides in the monitor (fastest, temporary)
-
-Open `pio device monitor` and type, then press Enter:
+Each 10 k potentiometer is wired as a **voltage divider**:
 
 ```
-h=15                 soil humidity → 15 %      (verdict flips to "irrigate now")
-tmax=31 tmean=26     hotter day → higher ETo
-fecha=2026-07-15     different day of year → different sun position
-limpiar              back to the file's values
+        3.3 V
+          │
+         [ ]
+          │  ← wiper (middle leg) → GPIO
+         [ ]
+          │
+         GND
 ```
 
-These live in RAM only: they survive re-runs but disappear on reboot, which
-is exactly what you want for "flip the verdict live" moments.
+| Knob | GPIO | Emulates | Full clockwise = |
+|---|---|---|---|
+| pot 1 | **34** | daily minimum temperature | `POT_TMIN_MAX_C` (30 °C) |
+| pot 2 | **35** | daily maximum temperature | `POT_TMAX_MAX_C` (50 °C) |
+| pot 3 | **32** | volumetric soil humidity | 100 % |
 
-### Way 2 — paste a whole JSON (permanent, replaces `uploadfs`)
+Notes:
 
-Edit `data/field_data.json` locally, copy its contents, paste them into the
-monitor (multi-line is fine — the program waits for the closing `}`). It is
-validated first, then **written to the ESP32 flash**, so it becomes the new
-baseline and survives reboots. A paste that fails validation keeps the old
-file untouched.
-
-### Way 3 — offline edit + `uploadfs` (the classic way)
-
-Edit `data/field_data.json`, then `pio run -t uploadfs` and press Enter in
-the monitor. Still useful as a "factory reset" back to what's in the repo.
-
-### The file, field by field
-
-```json
-{
-  "field_id": "potrero_norte",     // any label for the report
-  "date": "2026-11-02",            // drives sun position (day of year)
-  "tmin_c": 14.2,                  // daily minimum temperature [°C]
-  "tmax_c": 27.5,                  // daily maximum temperature [°C]
-  "tmean_c": 20.9,                 // optional; (tmax+tmin)/2 if omitted (eq. 9)
-  "ground_humidity_pct": 21.0      // volumetric soil water [%] (21.0 = 0.21 m³/m³)
-}
-```
+- **Must be ADC1 pins (32–39).** On the classic ESP32 the Wi-Fi radio owns
+  ADC2, so pins 0, 2, 4, 12–15, 25–27 cannot be read while Wi-Fi is up.
+  GPIO 34/35 are input-only — perfect for a pot, which only drives them.
+- The ADC is slightly non-linear near the supply rails: avoid parking a knob
+  at the exact end stops during a demo.
+- `tmax` is clamped to `≥ tmin` in software, so the two temperature knobs can
+  never make FAO eq. 52's `√(tmax − tmin)` explode.
+- The **date** (day of year → Ra) comes from NTP over Wi-Fi at boot; if the
+  network is down, the compile date is used.
 
 Ideas to demo all three verdicts (defaults: loam, Zr 0.7 m ⇒ TAW 91 mm,
-RAW 36.4 mm; Dr = 700 · (0.25 − θ)):
+RAW 36.4 mm; Dr = 700 · (0.25 − θ)) — just turn **pot 3**:
 
-| Verdict | Try | Why |
+| Verdict | Humidity knob | Why |
 |---|---|---|
-| OK | `"ground_humidity_pct": 30` | θ > θFC → Dr clamps to 0, tank full |
-| plan irrigation | `"ground_humidity_pct": 20` | Dr ≈ 35 mm, just under RAW 36 mm → stress in ~15 h |
-| irrigate now | `"ground_humidity_pct": 15` | Dr ≈ 70 mm, well past RAW → Ks ≈ 0.39, grass already stressed |
+| OK | ~30 % | θ > θFC → Dr clamps to 0, tank full |
+| plan irrigation | ~20 % | Dr ≈ 35 mm, just under RAW 36 mm → stress in ~15 h |
+| irrigate now | ~15 % | Dr ≈ 70 mm, well past RAW → Ks ≈ 0.39, grass already stressed |
+
+The serial monitor updates every second; the phone buzzes only when the
+verdict crosses one of those lines.
 
 ---
 
@@ -351,8 +332,9 @@ python3 tools/verify_fao.py
 # All FAO cross-checks passed
 ```
 
-It also runs your current `data/field_data.json` end-to-end, so you can see
-every number that goes into the message before flashing anything.
+It also runs a typical reading end-to-end (14.2 / 27.5 °C, 21 % soil water),
+so you can see every number that goes into the message before flashing
+anything.
 
 ---
 
@@ -362,14 +344,14 @@ The code was cut so that sensors slot in at exactly one place.
 
 | Prototype today | Real version |
 |---|---|
-| `data/field_data.json` on flash | e.g. **capacitive soil moisture probe** (volumetric %) + **DHT22/BME280** (Tmin/Tmax) read in `loadFieldReading()` |
-| Date written by hand | Real-time clock or NTP over Wi-Fi |
-| Report on demand (serial key) | Deep-sleep + timer, report every morning |
+| 3 potentiometers on ADC1 pins (read in `sensors.cpp`) | e.g. **capacitive soil moisture probe** (volumetric %) + **DHT22/BME280** (Tmin/Tmax) |
+| Date from NTP at boot | Real-time clock, or keep NTP |
+| Report re-computed every second, pushed on verdict change | Deep-sleep + timer, report every morning |
 | ntfy.sh | Self-hosted ntfy server, or any other gateway (only `ntfy.cpp` changes) |
 | Single reading | Daily water balance loop (eq. 85) storing `Dr` in NVS between sleeps |
 
-The calculation modules (`fao_et.*`, `soil_water.*`) never need to change —
-they only see numbers.
+The calculation modules (`fao_et.*`, `soil_water.*`) and the delivery module
+(`ntfy.*`) never need to change — they only see numbers.
 
 ---
 

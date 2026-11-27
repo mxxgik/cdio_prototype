@@ -6,6 +6,12 @@
 
 #include "config.h"
 
+Verdict verdictOf(const WaterStatus& water) {
+  if (water.stressed) return Verdict::Stress;
+  if (water.hoursToStress <= WARN_WITHIN_HOURS) return Verdict::Warn;
+  return Verdict::Ok;
+}
+
 namespace {
 
 // Format the "time until stress" in whichever unit stays easiest to read.
@@ -19,20 +25,21 @@ void formatTimeToStress(float hours, bool stressed, char* out, size_t outSize) {
   }
 }
 
+const char* verdictText(Verdict verdict) {
+  switch (verdict) {
+    case Verdict::Stress: return "ESTRÉS HÍDRICO - riegue ya";
+    case Verdict::Warn:   return "se seca rápido - programe el riego pronto";
+    default:              return "OK - aún no necesita riego";
+  }
+}
+
 }  // namespace
 
 String buildAlertMessage(const FieldReading& reading,
                          const WaterStatus& water,
                          float etoMmDay) {
   // --- decide the verdict ----------------------------------------------------
-  const char* verdict;
-  if (water.stressed) {
-    verdict = "ESTRÉS HÍDRICO - riegue ya";
-  } else if (water.hoursToStress <= WARN_WITHIN_HOURS) {
-    verdict = "se seca rápido - programe el riego pronto";
-  } else {
-    verdict = "OK - aún no necesita riego";
-  }
+  const char* verdict = verdictText(verdictOf(water));
 
   char stressText[48];
   formatTimeToStress(water.hoursToStress, water.stressed, stressText,

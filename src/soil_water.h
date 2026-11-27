@@ -18,7 +18,7 @@
 // and Ks tells us how much the grass has already slowed down its drinking.
 // =============================================================================
 
-#include "field_data.h"
+#include "sensors.h"
 
 struct WaterStatus {
   float tawMm;          // total available water in the root zone   [mm]

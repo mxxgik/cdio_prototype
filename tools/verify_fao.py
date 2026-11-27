@@ -11,9 +11,7 @@ doing what the FAO document says.
 Run:  python3 tools/verify_fao.py
 """
 
-import json
 import math
-import pathlib
 import sys
 
 PASSED = []
@@ -89,12 +87,13 @@ for dr, expected in [(67, 0.97), (72.8, 0.91), (78.3, 0.85), (83.4, 0.80),
     check(f"Ex.37 Ks at Dr={dr}", ks, expected, 0.005)
 
 # ===========================================================================
-# 2) End-to-end run with the prototype's own sample data file
+# 2) End-to-end run with a typical reading (same values the pot demo maps to)
 # ===========================================================================
-print("\n--- end-to-end with data/field_data.json + config.h defaults ---")
+print("\n--- end-to-end with a typical reading + config.h defaults ---")
 
-root = pathlib.Path(__file__).resolve().parent.parent
-reading = json.loads((root / "data" / "field_data.json").read_text())
+# Sample reading (formerly data/field_data.json): a mild day, 21 % soil water
+reading = {"date": "2026-11-02", "tmin_c": 14.2, "tmax_c": 27.5,
+           "ground_humidity_pct": 21.0}
 
 # include/config.h defaults: loam, cool-season grass, lat 40.4168, Zr 0.7, 1000 m2
 THETA_FC, THETA_WP, ZR, P, KC, LAT, AREA = 0.25, 0.12, 0.70, 0.40, 0.95, 40.4168, 1000.0
