@@ -108,7 +108,10 @@
 #define POT_TMAX_MAX_C  50.0f   // °C
 
 // POSIX timezone string used with NTP (the date feeds day-of-year -> Ra).
-// Default: Central European Time with DST (Spain). Examples:
-//   UTC:            "UTC0"
-//   US Eastern:     "EST5EDT,M3.2.0,M11.1.0"
-#define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
+// Bogotá, Colombia: UTC-5 all year, no DST -> "EST5"
+// (POSIX names US Eastern "EST5" too, but with no DST rules it is just UTC-5.)
+// Examples:
+//   Central Europe:  "CET-1CEST,M3.5.0,M10.5.0/3"
+//   UTC:             "UTC0"
+//   US Eastern:      "EST5EDT,M3.2.0,M11.1.0"
+#define TZ_INFO "EST5"
